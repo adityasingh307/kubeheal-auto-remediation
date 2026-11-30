@@ -11,7 +11,7 @@ An event-driven Site Reliability Engineering (SRE) remediation system that detec
 
 ## Build Progress
 - [x] Step 0: Multi-node `kind` cluster (1 control-plane, 2 workers) & namespace isolation
-- [ ] Step 1: Chaos-ready target microservice (`v1` stable & `v2` buggy)
+- [x] Step 1: Chaos-ready target microservice (`v1` stable & `v2` buggy)
 - [ ] Step 2: Prometheus, Alertmanager & custom `PrometheusRule` CRDs
 - [ ] Step 3: Python auto-remediation engine with RBAC & circuit breaker
 - [ ] Step 4: Slack/Discord incident reporting & chaos testing
