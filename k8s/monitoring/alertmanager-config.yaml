@@ -1,0 +1,21 @@
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: AlertmanagerConfig
+metadata:
+  name: remediator-webhook
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  route:
+    receiver: "kubeheal-remediator"
+    groupWait: 10s
+    groupInterval: 30s
+    repeatInterval: 2m
+    matchers:
+      - name: deployment
+        value: target-app
+  receivers:
+    - name: "kubeheal-remediator"
+      webhookConfigs:
+        - url: "http://remediator.remediation.svc.cluster.local:8000/webhook"
+          sendResolved: true

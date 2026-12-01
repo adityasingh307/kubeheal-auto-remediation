@@ -1,0 +1,43 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: target-app-alerts
+  namespace: monitoring
+  labels:
+    release: monitoring
+spec:
+  groups:
+    - name: target-app.rules
+      interval: 15s
+      rules:
+        - alert: High5xxErrorRate
+          expr: |
+            (
+              sum(rate(http_requests_total{namespace="app", service="target-app", status=~"5.."}[1m]))
+              /
+              sum(rate(http_requests_total{namespace="app", service="target-app"}[1m]))
+            ) > 0.05
+          for: 30s
+          labels:
+            severity: critical
+            deployment: target-app
+            target_namespace: app
+          annotations:
+            summary: "High HTTP 5xx error rate on target-app"
+            description: "More than 5% of requests to target-app are failing with 5xx errors."
+
+        - alert: HighMemoryUsage
+          expr: |
+            (
+              sum by (pod, namespace) (container_memory_working_set_bytes{namespace="app", container="target-app"})
+              /
+              sum by (pod, namespace) (kube_pod_container_resource_limits{namespace="app", container="target-app", resource="memory"})
+            ) > 0.75
+          for: 30s
+          labels:
+            severity: warning
+            deployment: target-app
+            target_namespace: app
+          annotations:
+            summary: "High memory usage on target-app pod {{ $labels.pod }}"
+            description: "Container memory exceeded 75% of its 128Mi limit."
