@@ -5,3 +5,4 @@ venv/
 .env
 *.secret.yaml
 .DS_Store
+docs/INTERVIEW_NOTES.md

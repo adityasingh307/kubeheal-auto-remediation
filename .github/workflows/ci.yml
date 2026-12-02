@@ -1,0 +1,50 @@
+name: KubeHeal CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-validate:
+    name: Lint Python, Bash & Kubernetes Manifests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # Fast Python linter to catch syntax errors and unused imports
+      - name: Lint Python code with Ruff
+        run: |
+          pip install ruff
+          ruff check target-app remediator
+
+      # Verify Bash script syntax without executing it
+      - name: Validate chaos test script syntax
+        run: bash -n scripts/chaos-test.sh
+
+      # Validate K8s YAML schemas (ignore-missing-schemas allows Prometheus Operator CRDs)
+      - name: Validate Kubernetes manifests with kubeconform
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/latest/download/kubeconform-linux-amd64.tar.gz | sudo tar -xz -C /usr/local/bin
+          kubeconform -summary -ignore-missing-schemas k8s/
+
+  docker-build:
+    name: Verify Docker Builds
+    runs-on: ubuntu-latest
+    needs: lint-and-validate
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build target-app image
+        run: docker build -t target-app:ci ./target-app
+
+      - name: Build remediator image
+        run: docker build -t remediator:ci ./remediator
