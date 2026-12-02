@@ -4,8 +4,10 @@ metadata:
   name: target-app-monitor
   namespace: monitoring
   labels:
+    # Required label so the Prometheus Operator automatically discovers this file
     release: monitoring
 spec:
+  # Tells Prometheus to look in the 'app' namespace and scrape /metrics every 15s
   namespaceSelector:
     matchNames:
       - app

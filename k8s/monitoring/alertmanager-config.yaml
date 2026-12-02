@@ -17,5 +17,7 @@ spec:
   receivers:
     - name: "kubeheal-remediator"
       webhookConfigs:
+        # Internal K8s DNS address of our Python remediation bot in the 'remediation' namespace
         - url: "http://remediator.remediation.svc.cluster.local:8000/webhook"
+          # Send a follow-up webhook once metrics recover so the bot logs "Resolved"
           sendResolved: true

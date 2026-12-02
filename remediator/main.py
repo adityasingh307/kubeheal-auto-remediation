@@ -9,7 +9,9 @@ from k8s_actions import (
 )
 from notifier import send_notification
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+logging.basicConfig(
+    level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s"
+)
 logger = logging.getLogger("kubeheal.main")
 
 app = FastAPI(title="KubeHeal Auto-Remediation Engine")
@@ -36,7 +38,7 @@ async def alertmanager_webhook(request: Request):
         namespace = labels.get("target_namespace", "app")
         deployment = labels.get("deployment", "target-app")
         key = f"{namespace}/{deployment}"
-
+        # Alert cleared—just log the recovery, no K8s action needed
         if status == "resolved":
             send_notification(
                 title=f"RESOLVED: {alertname} on {key}",
@@ -47,7 +49,7 @@ async def alertmanager_webhook(request: Request):
 
         if status != "firing":
             continue
-
+        # Check circuit breaker before touching the cluster
         state, count = breaker.check(key)
         if state == "COOLDOWN":
             logger.info(f"Skipping duplicate alert for {key} (within 60s cooldown)")

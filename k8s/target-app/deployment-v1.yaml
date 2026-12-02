@@ -7,6 +7,7 @@ metadata:
     app: target-app
 spec:
   replicas: 2
+  # Keep old ReplicaSets so the bot can roll back from v2 to v1
   revisionHistoryLimit: 5
   selector:
     matchLabels:
@@ -20,6 +21,7 @@ spec:
       containers:
         - name: target-app
           image: target-app:v1
+          # Use our local image loaded into kind instead of pulling from Docker Hub
           imagePullPolicy: Never
           env:
             - name: APP_VERSION
@@ -33,6 +35,7 @@ spec:
               memory: "64Mi"
             limits:
               cpu: "200m"
+              # Small RAM cap so /leak triggers memory alerts quickly during demos
               memory: "128Mi"
           livenessProbe:
             httpGet:

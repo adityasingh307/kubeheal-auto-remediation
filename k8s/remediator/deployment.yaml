@@ -15,6 +15,7 @@ spec:
       labels:
         app: remediator
     spec:
+      # Attaches our scoped RBAC identity to this pod
       serviceAccountName: kubeheal-remediator
       containers:
         - name: remediator
@@ -29,6 +30,7 @@ spec:
                 secretKeyRef:
                   name: remediator-webhook-secret
                   key: url
+                  # Let the bot start even if no Discord/Slack webhook Secret is created yet
                   optional: true
           resources:
             requests:

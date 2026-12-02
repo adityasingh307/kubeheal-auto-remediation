@@ -10,6 +10,7 @@ spec:
     - name: target-app.rules
       interval: 15s
       rules:
+        # Fires if >5% of requests return 500 errors for 30s straight
         - alert: High5xxErrorRate
           expr: |
             (
@@ -20,12 +21,14 @@ spec:
           for: 30s
           labels:
             severity: critical
+            # Custom labels our Python bot reads to know which app & namespace to fix
             deployment: target-app
             target_namespace: app
           annotations:
             summary: "High HTTP 5xx error rate on target-app"
             description: "More than 5% of requests to target-app are failing with 5xx errors."
 
+        # Fires if pod RAM usage crosses 75% of its 128Mi limit for 30s
         - alert: HighMemoryUsage
           expr: |
             (
@@ -36,6 +39,7 @@ spec:
           for: 30s
           labels:
             severity: warning
+            # Custom labels our Python bot reads to know which app & namespace to fix
             deployment: target-app
             target_namespace: app
           annotations:

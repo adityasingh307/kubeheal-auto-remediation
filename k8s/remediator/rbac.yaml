@@ -5,6 +5,7 @@ metadata:
   namespace: remediation
 ---
 apiVersion: rbac.authorization.k8s.io/v1
+# Least-privilege: bot can only read pod logs and patch deployments in 'app'
 kind: Role
 metadata:
   name: kubeheal-app-remediator
@@ -18,6 +19,7 @@ rules:
     verbs: ["get", "list", "patch"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
+# Connects the bot's ServiceAccount (remediation ns) to the Role (app ns)
 kind: RoleBinding
 metadata:
   name: kubeheal-app-remediator-binding
