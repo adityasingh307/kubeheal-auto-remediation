@@ -1,80 +1,68 @@
-# KubeHeal — Event-Driven Kubernetes Auto-Remediation System
+# KubeHeal
 
 ![CI](https://github.com/adityasingh307/kubeheal-auto-remediation/actions/workflows/ci.yml/badge.svg)
-![Kubernetes](https://img.shields.io/badge/Kubernetes-kind%203--node-326CE5?logo=kubernetes&logoColor=white)
-![Prometheus](https://img.shields.io/badge/Monitoring-Prometheus%20%26%20Alertmanager-E6522C?logo=prometheus&logoColor=white)
-![Python](https://img.shields.io/badge/Remediator-Python%203.12%20%2F%20FastAPI-3776AB?logo=python&logoColor=white)
 
-**KubeHeal** is a closed-loop Kubernetes self-healing platform that detects application-level regressions and resource leaks via Prometheus metrics, captures diagnostic pod logs before taking action, and executes safe, guarded remediation playbooks through the Kubernetes API.
+An event-driven Kubernetes auto-remediation setup built with Prometheus, Alertmanager, and a custom Python FastAPI service.
 
----
+Kubernetes probes only restart pods when a process crashes or stops answering `/healthz`. If a bad release starts returning HTTP 500s on `/checkout` while `/healthz` still returns `200 OK`, Kubernetes leaves it running. And if a pod has a memory leak, waiting for an OOMKill drops active requests mid-flight.
 
-## Why KubeHeal?
+This project watches app and container metrics through Prometheus, grabs pod logs before changing anything, and triggers guarded Kubernetes fixes automatically.
 
-Native Kubernetes liveness probes only detect crashed processes. When a buggy release (`v2`) returns HTTP `500` errors on `/checkout` while `/healthz` stays `200 OK`, Kubernetes continues serving broken traffic. Similarly, waiting for a memory leak to trigger an `OOMKill` drops active user connections.
+## What It Does
 
-KubeHeal bridges this gap with **metric-driven, guarded automation**:
-- **Automated Rollback (`High5xxErrorRate`):** Detects sustained 5xx spikes (>5% for 30s), captures failing pod logs, and rolls the Deployment back to the previous healthy ReplicaSet (`v1`).
-- **Proactive Memory Containment (`HighMemoryUsage`):** Catches memory leaks at >75% of container limits and triggers a zero-downtime rolling restart before an OOMKill occurs.
-- **Circuit Breaker Guardrail:** Enforces a 60s cooldown and a sliding window of max 2 auto-fixes per 15 minutes—automatically escalating to humans (`Circuit Breaker OPEN`) to prevent infinite restart loops.
-- **Least-Privilege RBAC:** Scoped `ServiceAccount` + `Role` + `RoleBinding` granting access *only* to read pod logs and patch Deployments inside the `app` namespace.
-
----
+- **5xx auto-rollback (`High5xxErrorRate`):** When 5xx errors stay above 5% for 30s, the remediator pulls the last 20 lines of logs from a failing pod and rolls the Deployment back to the previous ReplicaSet (`v1`).
+- **Memory leak restart (`HighMemoryUsage`):** When container RAM stays above 75% of its 128Mi limit for 30s, the remediator triggers a rolling restart so fresh pods come up before an OOMKill happens.
+- **Circuit breaker:** Keeps a 60s cooldown between actions and allows at most 2 auto-fixes per deployment within 15 minutes. On the 3rd incident, it stops touching the cluster and sends an escalation notice so a broken dependency does not cause an infinite restart loop.
+- **Scoped RBAC:** Runs under a dedicated `ServiceAccount` in the `remediation` namespace with a `Role` and `RoleBinding` limited to reading pod logs and patching Deployments/ReplicaSets inside `app` only.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
     subgraph app["Namespace: app"]
-        TA["target-app (FastAPI)<br/>/checkout · /leak · /metrics"]
+        TA["target-app (FastAPI)<br/>/checkout, /leak, /metrics"]
     end
 
     subgraph mon["Namespace: monitoring"]
-        PROM["Prometheus<br/>(ServiceMonitor + PrometheusRule)"]
-        AM["Alertmanager<br/>(AlertmanagerConfig)"]
+        PROM["Prometheus<br/>ServiceMonitor + PrometheusRule"]
+        AM["Alertmanager<br/>AlertmanagerConfig"]
     end
 
     subgraph rem["Namespace: remediation"]
-        BOT["Remediator Bot (FastAPI)<br/>/webhook + Circuit Breaker"]
+        BOT["remediator (FastAPI)<br/>/webhook + Circuit Breaker"]
     end
 
-    API["Kubernetes API Server<br/>(Least-Privilege RBAC)"]
-    CHAT["Incident Report<br/>(Logs / Discord / Slack)"]
+    API["Kubernetes API<br/>(Scoped RBAC)"]
+    OUT["Logs / Discord / Slack"]
 
-    PROM -- "1. Scrapes /metrics (15s)" --> TA
-    PROM -- "2. Fires Alert (30s)" --> AM
-    AM -- "3. Webhook POST" --> BOT
-    BOT -- "4. Capture Logs &<br/>Rollback / Restart" --> API
-    API -- "5. Heals Deployment" --> TA
-    BOT -- "6. Summary + Logs<br/>(or Escalation)" --> CHAT
+    PROM -->|"1. Scrape /metrics (15s)"| TA
+    PROM -->|"2. Alert fires (30s)"| AM
+    AM -->|"3. POST /webhook"| BOT
+    BOT -->|"4. Fetch logs + patch"| API
+    API -->|"5. Rollback / restart"| TA
+    BOT -->|"6. Incident report"| OUT
 ```
 
----
-
-## Project Structure
+## Project Layout
 
 ```text
-kubeheal-auto-remediation/
-├── .github/workflows/ci.yml        # Ruff linting, Bash check, kubeconform, Docker builds
-├── cluster/kind-config.yaml        # 3-node kind cluster (1 control-plane + 2 workers)
-├── target-app/                     # Chaos-ready FastAPI app + non-root Dockerfile
-├── remediator/                     # Auto-remediation engine (main, circuit_breaker, k8s_actions, notifier)
+.
+├── .github/workflows/ci.yml   # Ruff, bash syntax check, kubeconform, Docker builds
+├── cluster/kind-config.yaml   # 3-node kind cluster (1 control-plane, 2 workers)
+├── target-app/                # FastAPI test app + non-root Dockerfile
+├── remediator/                # Webhook server, circuit breaker, K8s actions, notifier
 ├── k8s/
-│   ├── target-app/                 # v1 healthy, v2 buggy Deployments & Service
-│   ├── monitoring/                 # ServiceMonitor, PrometheusRule, AlertmanagerConfig CRDs
-│   └── remediator/                 # Least-privilege RBAC, Deployment, Service
-├── scripts/chaos-test.sh           # Automated 5xx and single-pod memory chaos tests
-└── docs/INTERVIEW_NOTES.md         # Deep-dive architecture & SRE design notes
+│   ├── target-app/            # v1 healthy, v2 buggy Deployments and Service
+│   ├── monitoring/            # ServiceMonitor, PrometheusRule, AlertmanagerConfig
+│   └── remediator/            # ServiceAccount, Role, RoleBinding, Deployment, Service
+└── scripts/chaos-test.sh      # 5xx spike and single-pod memory leak tests
 ```
 
----
+## Local Setup
 
-## Quickstart
+Requires `docker`, `kind`, `kubectl`, and `helm`.
 
-### Prerequisites
-`docker`, `kind`, `kubectl`, `helm`
-
-### 1. Spin Up Cluster & Namespaces
+### 1. Create the cluster and namespaces
 ```bash
 kind create cluster --name kubeheal --config cluster/kind-config.yaml
 kubectl create namespace app
@@ -82,7 +70,7 @@ kubectl create namespace monitoring
 kubectl create namespace remediation
 ```
 
-### 2. Build & Deploy `target-app` (`v1`)
+### 2. Build and deploy `target-app` (`v1`)
 ```bash
 docker build -t target-app:v1 ./target-app
 docker tag target-app:v1 target-app:v2
@@ -90,7 +78,7 @@ kind load docker-image target-app:v1 target-app:v2 --name kubeheal
 kubectl apply -f k8s/target-app/deployment-v1.yaml -f k8s/target-app/service.yaml
 ```
 
-### 3. Install Monitoring Stack & CRDs
+### 3. Install `kube-prometheus-stack` and monitoring CRDs
 ```bash
 helm repo add prometheus-community [https://prometheus-community.github.io/helm-charts](https://prometheus-community.github.io/helm-charts)
 helm repo update
@@ -101,49 +89,44 @@ helm install monitoring prometheus-community/kube-prometheus-stack \
 kubectl apply -f k8s/monitoring/
 ```
 
-### 4. Build & Deploy `remediator`
+### 4. Build and deploy `remediator`
 ```bash
 docker build -t remediator:v1 ./remediator
 kind load docker-image remediator:v1 --name kubeheal
 kubectl apply -f k8s/remediator/
 ```
 
-*(Optional)* Enable live Discord or Slack incident cards:
+Optional: create a Secret if you want incident reports sent to a Discord or Slack webhook (without it, reports are written to pod logs):
 ```bash
 kubectl create secret generic remediator-webhook-secret \
   --from-literal=url="YOUR_WEBHOOK_URL" -n remediation
 kubectl rollout restart deployment/remediator -n remediation
 ```
 
----
+## Running the Tests
 
-## Running Chaos Demos
-
-Stream remediation logs in a second terminal:
+Tail the remediator logs in a second terminal while running either test:
 ```bash
 kubectl logs -n remediation deploy/remediator -f
 ```
 
-### Demo 1: Automated Rollback on 5xx Spike
+### 1. Automated rollback on 5xx errors
 ```bash
 ./scripts/chaos-test.sh 5xx
 ```
-Deploys buggy `v2`, streams requests to `/checkout`, and shows responses flipping live from `HTTP 500` back to `HTTP 200` after KubeHeal rolls back to `v1`.
+Deploys `v2` (where `/checkout` returns HTTP 500 while `/healthz` stays `200 OK`) and sends requests for 90 seconds. Once `High5xxErrorRate` fires, the bot captures the error logs, rolls back to `v1`, and the loop output switches from `HTTP 500` back to `HTTP 200`.
 
-### Demo 2: Proactive Memory Leak Containment
+### 2. Memory leak rolling restart
 ```bash
 ./scripts/chaos-test.sh memory
 ```
-Injects a deterministic memory leak into a single pod (~85% of `128Mi`) and triggers a zero-downtime rolling restart before OOMKill.
+Sends 5 requests to `/leak` directly against a single pod IP so Service load balancing does not split the leak unevenly. This pushes the pod to roughly 85% of its 128Mi limit and triggers a rolling restart before an OOMKill occurs.
 
-### Demo 3: Circuit Breaker Escalation
-Run `./scripts/chaos-test.sh 5xx` three times within 15 minutes (waiting 60s between runs for the cooldown to clear). On the 3rd incident, the circuit breaker opens (`2/2` reached), pauses auto-healing, and escalates to a human.
+### 3. Circuit breaker escalation
+Run `./scripts/chaos-test.sh 5xx` three times within 15 minutes (waiting 60s between runs for the cooldown to expire). On the 3rd trigger, the circuit breaker opens, skips the rollback, and logs an escalation message instead.
 
----
-
-## Sample Incident Output
-
-```text
+### Sample remediator output
+~~~text
 ============================================================
 **AUTO-REMEDIATED: High5xxErrorRate on app/target-app**
 Action: Rolled back app/target-app from revision 2 to revision 1.
@@ -153,37 +136,26 @@ Pod: target-app-7d9f8c6b4-x2k9p
 2026-12-02 18:10:12 [ERROR] CRITICAL: Payment DB connection pool exhausted in release v2
 ```
 ============================================================
-```
+~~~
 
----
+## RBAC Check
 
-## Security Verification (Least-Privilege RBAC)
-
+Confirm the bot can only touch `app` and has no permissions in cluster namespaces:
 ```bash
-# Allowed: patch deployments inside 'app'
 kubectl auth can-i patch deployments -n app --as=system:serviceaccount:remediation:kubeheal-remediator
-# Output: yes
+# yes
 
-# Denied: delete pods inside 'kube-system'
 kubectl auth can-i delete pods -n kube-system --as=system:serviceaccount:remediation:kubeheal-remediator
-# Output: no
+# no
 ```
 
----
+## Known Limitations
+
+- **In-memory circuit breaker:** Attempt counters reset if the `remediator` pod restarts. For a multi-replica production setup, this state should live in Redis.
+- **Direct Deployment patching:** Patching a Deployment directly will conflict with GitOps controllers like ArgoCD if auto-sync/self-heal is enabled; in a GitOps workflow, the bot would open a revert PR instead.
 
 ## Cleanup
 
-Tear down the local cluster when finished:
 ```bash
 kind delete cluster --name kubeheal
 ```
-
----
-
-## Roadmap
-- [x] Step 0: Multi-node `kind` cluster & namespace isolation
-- [x] Step 1: Chaos-ready FastAPI `target-app` (`v1` & `v2`)
-- [x] Step 2: `kube-prometheus-stack` with `ServiceMonitor`, `PrometheusRule`, & `AlertmanagerConfig`
-- [x] Step 3: Python auto-remediation engine, circuit breaker, & least-privilege RBAC
-- [x] Step 4: Live chaos testing & end-to-end verification
-- [x] Step 5: GitHub Actions CI, architecture diagram, polished README, & interview prep docs
