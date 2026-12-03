@@ -1,6 +1,7 @@
 import copy
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
+
 from kubernetes import client, config
 
 logger = logging.getLogger("kubeheal.k8s")
@@ -51,7 +52,7 @@ def get_recent_pod_logs(
             if logs
             else f"Pod: {pod_name}\n(empty logs)"
         )
-    except Exception as exc:
+    except (client.ApiException, OSError) as exc:
         logger.warning(f"Failed to capture pod logs: {exc}")
         return f"(log capture failed: {exc})"
 
@@ -108,7 +109,7 @@ def restart_deployment(
     deployment_name: str,
 ) -> tuple[bool, str]:
     """Trigger a rolling restart (same mechanism as kubectl rollout restart)."""
-    restarted_at = datetime.now(timezone.utc).isoformat()
+    restarted_at = datetime.now(UTC).isoformat()
     patch_body = {
         "spec": {
             "template": {

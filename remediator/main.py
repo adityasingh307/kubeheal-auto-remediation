@@ -1,11 +1,12 @@
 import logging
-from fastapi import FastAPI, Request
+
 from circuit_breaker import CircuitBreaker
+from fastapi import FastAPI, Request
 from k8s_actions import (
-    init_k8s_clients,
     get_recent_pod_logs,
-    rollback_deployment,
+    init_k8s_clients,
     restart_deployment,
+    rollback_deployment,
 )
 from notifier import send_notification
 

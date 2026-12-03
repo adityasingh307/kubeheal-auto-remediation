@@ -1,5 +1,6 @@
 import logging
 import os
+
 import requests
 
 logger = logging.getLogger("kubeheal.notifier")
@@ -21,9 +22,13 @@ def send_notification(title: str, details: str, logs: str = "") -> None:
 
     try:
         # Discord expects {"content": ...}; Slack expects {"text": ...}
-        payload = {"content": message} if "discord" in webhook_url.lower() else {"text": message}
+        payload = (
+            {"content": message}
+            if "discord" in webhook_url.lower()
+            else {"text": message}
+        )
         resp = requests.post(webhook_url, json=payload, timeout=5)
         resp.raise_for_status()
         logger.info("Notification posted to external webhook")
-    except Exception as exc:
+    except requests.RequestException as exc:
         logger.error(f"Failed to send external notification: {exc}")
